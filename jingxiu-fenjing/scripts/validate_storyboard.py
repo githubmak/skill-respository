@@ -174,6 +174,7 @@ def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=Tr
                 errors.append(sid + "：时间段须明确景别")
             focal_parts = re.split(r"[｜|]", window_text)
             focal_text = focal_parts[1] if len(focal_parts) > 1 else ""
+            focal_text = re.sub(r"(-?\d+(?:\.\d+)?)\s*→\s*(?=-?\d+(?:\.\d+)?\s*(?:mm|毫米))", r"\1mm→", focal_text, flags=re.I)
             focal_values = re.findall(r"(-?\d+(?:\.\d+)?)\s*(?:mm|毫米)", focal_text, re.I)
             if not focal_values or any(float(value) <= 0 for value in focal_values):
                 errors.append(sid + "：时间段须填写正数焦段，单位支持mm或毫米")
@@ -260,7 +261,10 @@ def main():
     parser.add_argument("--schema", choices=["auto", "current", "legacy", "generic"], default="auto", help="auto/current检查当前场景级格式；legacy仅供明确保留的旧版，generic保留用户锁定自定义栏目")
     parser.add_argument("--music", choices=["auto", "on", "off"], default="on", help="传入已解析的项目开关，未设置默认on；auto仅兼容历史稿推定")
     parser.add_argument("--unit-music", action="append", default=[], metavar="G1=off", help="明确的单元配乐覆盖，可重复；不改变正文格式")
+    parser.add_argument("--voice-field", action="append", default=[], help="generic 模板的额外台词栏名，可重复")
     args = parser.parse_args()
+    if args.voice_field and args.schema != "generic":
+        parser.error("--voice-field 仅适用 generic")
     overrides = {}
     for setting in args.unit_music:
         parts = setting.split("=", 1)
@@ -282,8 +286,22 @@ def main():
             for i, unit in enumerate(units):
                 content = normalized[unit.end():units[i+1].start() if i+1 < len(units) else len(normalized)]
                 content = re.split(r'^# 场景[^\n]*', content, maxsplit=1, flags=re.M)[0]
-                voice = re.search(r'^- 台词与声音层次(?:[（(][^\n）)]*[）)])?[：:][ \t]*(.*?)(?=^- [^\n：:]+[：:]|\Z)', content, re.S | re.M)
-                chunks.append((unit[2].strip(), voice[1].strip() if voice else ''))
+                names = {"台词与声音层次"}
+                if args.schema == "generic":
+                    names.update(["对白记录", *args.voice_field])
+                fields = list(re.finditer(r"^- ([^\n：:]+)[：:][ \t]*", content, re.M))
+                found = []
+                for j, field in enumerate(fields):
+                    label = field[1].strip()
+                    base = re.sub(r"[（(][^\n）)]*[）)]$", "", label).strip()
+                    if label in names or base in names:
+                        end = fields[j+1].start() if j+1 < len(fields) else len(content)
+                        found.append(content[field.end():end].strip())
+                if len(found) != 1:
+                    errors.append(unit[2].strip() + "：未唯一定位台词栏，原文未验证。核实模板映射或人工逐句检查。")
+                    continue
+                chunks.append((unit[2].strip(), found[0]))
+
             result = verify_layers([('精修台词栏', chunks)], args.source.read_bytes(), json.loads(args.ledger.read_bytes()))
             errors.extend(result['errors'])
             for note in result['notes']:
