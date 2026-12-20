@@ -1,0 +1,4 @@
+interface:
+  display_name: "分镜增强[new]"
+  short_description: "分镜增强。精修分镜表演、镜头与声画，继承配乐设置，未设置默认开启"
+  default_prompt: "使用 $jingxiu-fenjing-新 精修本次范围的表演、镜头与声画；按当前输出合同编译，仅在明确锁定时保留其他模板，继承项目配乐设置、未设置默认开启，并遵守人物图片与妆造边界。"
