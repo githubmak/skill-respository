@@ -1,0 +1,4 @@
+interface:
+  display_name: "剧本场景提取与设计"
+  short_description: "从完整剧本提取场景并批量设计可生成的大全景与功能视角提示词"
+  default_prompt: "使用 $script-scene-extraction 提取剧本全部场景并导出场景设计提示词。"

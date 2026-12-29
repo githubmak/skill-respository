@@ -1,0 +1,4 @@
+interface:
+  display_name: "提取影调主题"
+  short_description: "提取剧本和小说的影调主题"
+  short_description: "提取剧本和小说的影调主题形成影调卡提示词"
