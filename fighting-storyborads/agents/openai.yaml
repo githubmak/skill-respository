@@ -1,4 +1,4 @@
 interface:
-  display_name: "打斗斗法联合分镜"
-  short_description: "自动适配打斗题材，联合创作动作摄影特效，直接输出工程分镜与独立投喂包"
-  default_prompt: "使用 $fighting-storyborads，根据本场剧情联合设计有接触、力量、速度与摄影冲击的交锋，直接交付工程分镜和实际投喂包。"
+  display_name: "打斗与斗法分镜（Seedance 2.5 / 2.6 直投）"
+  short_description: "内置玄幻斗法与硬核近身双轨，极速厚尾高燃直投分镜"
+  default_prompt: "使用 $fighting-storyborads，按当前战局定轨，结合速度参照系、三段厚重拖尾与清晰攻防受力，直接交付单块自足直投分镜。"
