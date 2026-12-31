@@ -28,7 +28,7 @@ MANUAL = [
     '人工从源稿核对所有发言提取覆盖、说话者/OS/OV归属及非对白关键事实。',
     '人工核对源稿外的重复引语、自然语气与时长、信息到达、取景可见性、物理空间及跨镜状态。',
     '人工评估题材收益、人物专属性、观看节奏、情绪/喜剧兑现及配乐与表演关系。',
-    '连续音轨的完整覆盖、口型/后期接续与局部混合配乐边界须人工核对。',
+    '连续音轨的完整覆盖、口型/后期接续与配乐停奏与恢复边界须人工核对。',
     '人工核对本场摄影/光色没有混入其他房间条件，参考图指代确为生成端已提供素材；结构检查不能证明其语义正确。',
     '未执行动态预演、视频/声音生成和实际混音，不证明成片、无缝或S+爆款。',
 ]
@@ -176,11 +176,6 @@ def validate(markdown, source_bytes, ledger):
         errors.append({'code':code, 'where':where, 'message':message})
     if not isinstance(ledger, dict) or ledger.get('version') != 1:
         raise ValueError('ledger.version must be 1')
-    if type(ledger.get('music')) is not bool:
-        raise ValueError('ledger.music must be boolean')
-    overrides = ledger.get('unit_music', {})
-    if not isinstance(overrides, dict) or any(type(v) is not bool for v in overrides.values()):
-        raise ValueError('unit_music must map unit ids to booleans')
     limit = dec(ledger.get('max_unit_seconds', 30))
     if not limit.is_finite() or limit <= 0 or limit > 30:
         raise ValueError('max_unit_seconds must be positive, finite and no greater than 30')
@@ -264,7 +259,6 @@ def validate(markdown, source_bytes, ledger):
         if len(apparent) != len(windows):
             fail('window_syntax',uid,'存在无法解析的时间窗。')
         clock, unit_shots = Decimal(0), []
-        music_on = overrides.get(uid,ledger['music'])
         for wi,w in enumerate(windows):
             a,b,shot,details = dec(w[1]),dec(w[2]),w[3],w[4]
             where = uid+'/'+shot+'/'+str(a)
@@ -307,10 +301,8 @@ def validate(markdown, source_bytes, ledger):
                 fail('camera_mode',where,'须明确运镜或固定方式；剪切与人物推拉动作不能代替摄影说明。')
             if not sound:
                 fail('sound',where,'缺少实际声音/有因静默说明。')
-            if music_on and not music:
-                fail('music_missing',where,'开启范围缺少配乐状态/有因静默。')
-            if not music_on and re.search(r'^\s*配乐[：:]',block,re.M):
-                fail('music_disabled',where,'关闭范围仍输出逐窗背景配乐。')
+            if not music:
+                fail('music_missing',where,'时间窗缺少配乐状态或有因停奏。')
         if windows and clock != duration:
             fail('timeline_end',uid,'时间线末点不等于标题时长。')
         mapped = list(dict.fromkeys(re.findall(r'S\d+-\d+',m[3].split('｜')[0])))
@@ -346,9 +338,6 @@ def validate(markdown, source_bytes, ledger):
                     fail('dialogue_exact',uid+'/'+item['id'],'该次完整话语或原文片段未出现，或归属不符。')
     if len(unit_ids)!=len(set(unit_ids)):
         fail('unit_duplicate','document','生成单元编号重复。')
-    for uid in overrides:
-        if uid not in unit_ids:
-            fail('music_scope',uid,'配乐覆盖指向不存在的单元。')
     for item in allocations:
         if item['unit'] not in unit_ids:
             fail('delivery_index',item['unit'],'台词分配指向不存在的生成单元。')
@@ -374,8 +363,7 @@ def validate(markdown, source_bytes, ledger):
         vals=statistic_values(header, key, aliases[key])
         if len(vals)!=1 or dec(vals[0])!=value:
             fail('statistics',key,'项目统计缺失、重复或与正文/配置不一致。')
-    any_music=any(overrides.get(uid,ledger['music']) for uid in unit_ids)
-    contract = Path(__file__).resolve().parent.parent/'references'/('output-music.md' if any_music else 'output-detail.md')
+    contract = Path(__file__).resolve().parent.parent/'references'/'output-music.md'
     template = contract.read_text(encoding='utf-8').split('```')[1]
     global_names = re.findall(r'^## (.+)$', template.split('# 场景',1)[0],re.M)
     actual = re.findall(r'^## (.+)$',header,re.M)
@@ -390,10 +378,9 @@ def validate(markdown, source_bytes, ledger):
     title = re.search(r'^# 《作品名》(.*)$', template, re.M)
     if not title or not re.fullmatch(r'# 《.+》' + re.escape(title[1].rstrip()) + r'\s*', first_line):
         fail('title_format','document','作品标题须遵循当前输出合同。')
-    if any_music:
-        for label in ('配音基线','配乐主题','乐器与音色分工','声层与接续原则'):
-            if not re.search(r'^- '+label+r'：[ \t]*\S',header,re.M):
-                fail('global_sound','document','全局声音规则缺少'+label+'。')
+    for label in ('配音基线','配乐主题','乐器与音色分工','声层与接续原则'):
+        if not re.search(r'^- '+label+r'：[ \t]*\S',header,re.M):
+            fail('global_sound','document','全局声音规则缺少'+label+'。')
     scene_names = [canonical_heading(n) for n in re.findall(r'^## (.+)$',template.split('# 场景',1)[1],re.M)]
     scenes = list(re.finditer(r'^# 场景[^\n]*',markdown,re.M))
     if not scenes:

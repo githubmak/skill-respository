@@ -29,11 +29,8 @@ GLOBAL_LEGACY_LIGHT = ["全局影调", "全局光影", "全局环境色彩"]
 GLOBAL_CURRENT_LIGHT = ["全局光色与影调基线"]
 GLOBAL_END = ["本集正向提示词", "本集负面提示词"]
 
-def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=True, schema="auto", music="on", unit_music=None):
+def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=True, schema="auto"):
     errors = []
-    unit_music = unit_music or {}
-    if music not in ("auto", "on", "off") or any(v not in ("on", "off") for v in unit_music.values()):
-        return ["配乐设置须为auto/on/off，单元覆盖须为on/off"]
     if not math.isfinite(max_unit_seconds) or max_unit_seconds <= 0 or max_unit_seconds > 30:
         return ["生成单元时长上限必须为有限正数"]
     raw = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
@@ -55,7 +52,7 @@ def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=Tr
         common = GLOBAL_COMMON if current else GLOBAL_OLD_COMMON
         light = [] if current else (GLOBAL_CURRENT_LIGHT if "全局光色与影调基线" in headings else GLOBAL_LEGACY_LIGHT)
         global_head = body.split("\n# 场景", 1)[0]
-        expected = common + (["本集配音、配乐与声音规则"] if "本集配音、配乐与声音规则" in headings else []) + light + GLOBAL_END
+        expected = common + ["本集配音、配乐与声音规则"] + light + GLOBAL_END
         for key in expected:
             found = re.search(r"^## " + re.escape(key) + r"\s*$", global_head, re.M)
             if not found:
@@ -100,13 +97,9 @@ def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=Tr
         errors.append("未找到“### 生成单元”标题")
         return errors
     ids = set()
-    unknown_music = set(unit_music) - {m.group(2).strip() for m in matches}
-    if unknown_music:
-        errors.append("配乐覆盖引用不存在单元：" + ",".join(sorted(unknown_music)))
     total = 0.0
     shot_focal_tail = {}  # Same shot can span windows or generation units.
     seen_shots, last_shot = set(), None
-    any_music_enabled = False
     for i, match in enumerate(matches):
         kind = match.group(1)
         sid = match.group(2).strip()
@@ -231,18 +224,10 @@ def validate(raw, mode="refined", max_unit_seconds=30.0, require_focal_length=Tr
                     declared_shots = [re.sub(r"^镜头\s*", "", item.strip()) for item in re.split(r"[、,，/\s]+", mapping_text.strip()) if item.strip() and item.strip() != "镜头"]
                 if list(dict.fromkeys(declared_shots)) != list(dict.fromkeys(unit_shots)):
                     errors.append(sid + "：标题承载镜号与时间线镜号或顺序不一致")
-        music_mode = unit_music.get(sid, music)
-        if music_mode == "auto":
-            music_mode = "on" if (is_project and "本集配音、配乐与声音规则" in body) or music_windows else "off"
-        any_music_enabled = any_music_enabled or music_mode == "on"
-        if music_mode == "on" and music_windows != len(windows):
-            errors.append(sid + "：配乐开启时每窗须写实际音乐状态，包括有因停奏")
-        if music_mode == "off" and music_windows:
-            errors.append(sid + "：配乐关闭范围不得新增配乐行")
+        if music_windows != len(windows):
+            errors.append(sid + "：每窗须写实际音乐状态，包括有因停奏")
         if abs(previous - duration) > 0.05:
             errors.append(sid + "：时间线镜尾与标题时长不一致")
-    if is_project and schema != "generic" and current and any_music_enabled and "本集配音、配乐与声音规则" not in headings:
-        errors.append("配乐版缺少本集配音、配乐与声音规则")
     declared = re.search(r"(?:实际总时长|成片时长|总时长)[：:]?\s*(?:约\s*)?(\d+(?:\.\d+)?)\s*秒", body)
     if is_project and schema != "generic" and not declared:
         errors.append("项目参数须明确写出已有总时长字段及秒数（如成片总时长或实际总时长）")
@@ -259,25 +244,15 @@ def main():
     parser.add_argument("--max-unit-seconds", type=float, default=30.0, help="当前采用的生成单元上限")
     parser.add_argument("--require-focal-length", action="store_true", default=True, help="旧命令兼容；数值焦段始终强制校验，支持mm或毫米")
     parser.add_argument("--schema", choices=["auto", "current", "legacy", "generic"], default="auto", help="auto/current检查当前场景级格式；legacy仅供明确保留的旧版，generic保留用户锁定自定义栏目")
-    parser.add_argument("--music", choices=["auto", "on", "off"], default="on", help="传入已解析的项目开关，未设置默认on；auto仅兼容历史稿推定")
-    parser.add_argument("--unit-music", action="append", default=[], metavar="G1=off", help="明确的单元配乐覆盖，可重复；不改变正文格式")
     parser.add_argument("--voice-field", action="append", default=[], help="generic 模板的额外台词栏名，可重复")
     args = parser.parse_args()
     if args.voice_field and args.schema != "generic":
         parser.error("--voice-field 仅适用 generic")
-    overrides = {}
-    for setting in args.unit_music:
-        parts = setting.split("=", 1)
-        if len(parts) != 2 or not parts[0].strip() or parts[1] not in ("on", "off"):
-            parser.error("--unit-music 使用 G1=on 或 G1=off")
-        overrides[parts[0].strip()] = parts[1]
-    if not math.isfinite(args.max_unit_seconds) or args.max_unit_seconds <= 0 or args.max_unit_seconds > 30:
-        parser.error("--max-unit-seconds 必须大于0且不得超过30")
-    if bool(args.source) != bool(args.ledger):
-        parser.error("原文台词核对须同时提供--source和--ledger")
+    if (args.source is None) != (args.ledger is None):
+        parser.error("--source 与 --ledger 须成对提供")
     try:
         raw = args.path.read_text(encoding="utf-8")
-        errors = validate(raw, args.mode, args.max_unit_seconds, args.require_focal_length, args.schema, args.music, overrides)
+        errors = validate(raw, args.mode, args.max_unit_seconds, args.require_focal_length, args.schema)
         if args.source:
             from dialogue_fidelity import verify_layers
             chunks = []
